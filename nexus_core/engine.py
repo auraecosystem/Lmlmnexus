@@ -1,8 +1,9 @@
-"""Deterministic in-memory task lifecycle engine; it does not execute code."""
+"""Dependency-aware task lifecycle engine with optional durable storage."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Protocol
 from uuid import uuid4
 
 from .models import ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
@@ -10,6 +11,13 @@ from .models import ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
 
 class TaskError(ValueError):
     """Raised for invalid task definitions or lifecycle transitions."""
+
+
+class TaskStore(Protocol):
+    def commit(self, task: Task, event: ExecutionEvent) -> None: ...
+    def get_task(self, task_id: str) -> Task | None: ...
+    def list_tasks(self, *, project_id: str | None = None) -> tuple[Task, ...]: ...
+    def list_events(self, *, task_id: str | None = None) -> tuple[ExecutionEvent, ...]: ...
 
 
 _ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
@@ -27,17 +35,18 @@ _ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
 
 
 class TaskEngine:
-    """Tracks tasks and dependencies without invoking capabilities or tools."""
+    """Tracks tasks; optional store restores state and persists each mutation."""
 
-    def __init__(self) -> None:
+    def __init__(self, store: TaskStore | None = None) -> None:
+        self._store = store
         self._tasks: dict[str, Task] = {}
         self._events: list[ExecutionEvent] = []
+        if store is not None:
+            self._tasks = {task.id: task for task in store.list_tasks()}
+            self._events = list(store.list_events())
 
     def create_task(
-        self,
-        *,
-        project_id: str,
-        objective: str,
+        self, *, project_id: str, objective: str,
         acceptance_criteria: tuple[str, ...] | list[str],
         dependencies: tuple[str, ...] | list[str] = (),
         required_permissions: frozenset[str] | set[str] = frozenset(),
@@ -52,16 +61,12 @@ class TaskEngine:
         if any(item not in self._tasks for item in dependency_ids):
             raise TaskError("Every dependency must reference an existing task")
         task = Task(
-            id=str(uuid4()),
-            project_id=project_id,
-            objective=objective.strip(),
-            acceptance_criteria=criteria,
-            dependencies=dependency_ids,
-            required_permissions=frozenset(required_permissions),
-            side_effects=tuple(side_effects),
+            id=str(uuid4()), project_id=project_id, objective=objective.strip(),
+            acceptance_criteria=criteria, dependencies=dependency_ids,
+            required_permissions=frozenset(required_permissions), side_effects=tuple(side_effects),
         )
-        self._tasks[task.id] = task
-        self._record(task.id, "task.created", "task_engine", "accepted")
+        event = ExecutionEvent(task_id=task.id, event_type="task.created", actor="task_engine", outcome="accepted")
+        self._commit(task, event)
         return task
 
     def get_task(self, task_id: str) -> Task:
@@ -74,7 +79,7 @@ class TaskEngine:
         tasks = self._tasks.values()
         if project_id is not None:
             tasks = (task for task in tasks if task.project_id == project_id)
-        return tuple(sorted(tasks, key=lambda task: task.created_at))
+        return tuple(sorted(tasks, key=lambda task: (task.created_at, task.id)))
 
     def plan(self, task_id: str) -> Task:
         return self.transition(task_id, TaskStatus.PLANNED, actor="planner")
@@ -97,21 +102,13 @@ class TaskEngine:
             return self.transition(task_id, TaskStatus.BLOCKED, actor=actor, outcome="approval denied")
         self._ensure_dependencies_succeeded(task)
         return self.transition(
-            task_id,
-            TaskStatus.READY,
-            actor=actor,
-            outcome="explicit approval granted",
-            approval_granted=True,
+            task_id, TaskStatus.READY, actor=actor,
+            outcome="explicit approval granted", approval_granted=True,
         )
 
     def transition(
-        self,
-        task_id: str,
-        target: TaskStatus,
-        *,
-        actor: str = "orchestrator",
-        outcome: str = "transition accepted",
-        approval_granted: bool = False,
+        self, task_id: str, target: TaskStatus, *, actor: str = "orchestrator",
+        outcome: str = "transition accepted", approval_granted: bool = False,
     ) -> Task:
         current = self.get_task(task_id)
         if target not in _ALLOWED_TRANSITIONS[current.status]:
@@ -121,14 +118,13 @@ class TaskEngine:
         if target is TaskStatus.RUNNING:
             self._ensure_dependencies_succeeded(current)
         updated = replace(current, status=target, updated_at=utc_now())
-        self._tasks[task_id] = updated
-        self._record(task_id, f"task.{target.value}", actor, outcome)
+        event = ExecutionEvent(task_id=task_id, event_type=f"task.{target.value}", actor=actor, outcome=outcome)
+        self._commit(updated, event)
         return updated
 
     def ready_tasks(self, *, project_id: str | None = None) -> tuple[Task, ...]:
-        candidates = self.list_tasks(project_id=project_id)
         return tuple(
-            task for task in candidates
+            task for task in self.list_tasks(project_id=project_id)
             if task.status is TaskStatus.PLANNED
             and all(self.get_task(dep).status is TaskStatus.SUCCEEDED for dep in task.dependencies)
         )
@@ -143,5 +139,9 @@ class TaskEngine:
         if incomplete:
             raise TaskError(f"Dependencies are not complete: {', '.join(incomplete)}")
 
-    def _record(self, task_id: str, event_type: str, actor: str, outcome: str) -> None:
-        self._events.append(ExecutionEvent(task_id=task_id, event_type=event_type, actor=actor, outcome=outcome))
+    def _commit(self, task: Task, event: ExecutionEvent) -> None:
+        # Persist first: a storage failure must not mutate the in-memory view.
+        if self._store is not None:
+            self._store.commit(task, event)
+        self._tasks[task.id] = task
+        self._events.append(event)
