@@ -13,6 +13,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # This repository uses Git's SHA-256 object format.
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref }}
