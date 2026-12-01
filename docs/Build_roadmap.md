@@ -1,4 +1,5 @@
 [Context Is All You Need：用 AI 做深度学习科研的真实经验 | 嚏语 | 阿嚏的小站](https://images.openai.com/static-rsc-4/slx9sRNmNrzTToVvNfGfXGUVmTy4NM6uBX_AoVsld_HWkHiWy_SvTtIexujuanP9jvJ1OhNyU2erNdGCqy_gy8hhd8iWyUeKXRXypMuCtSERBJ-NjPKoHtdahyw95txs_uYWx3SsqL0DJ4-33DHVizygkQlkZURPYjQdUi2YX70?purpose=inline)
+<img width="1024" height="1024" alt="slx9sRNmNrzTToVvNfGfXGUVmTy4NM6uBX_AoVsld_HWkHiWy_SvTtIexujuanP9jvJ1OhNyU2erNdGCqy_gy8hhd8iWyUeKXRXypMuCtSERBJ-NjPKoHtdahyw95txs_uYWx3SsqL0DJ4-33DHVizygkQlkZURPYjQdUi2YX70" src="https://github.com/user-attachments/assets/9d7f98ee-adeb-4d7f-afe7-1a8b951ee726" />
 
 **LMLM Nexus activated**
 
