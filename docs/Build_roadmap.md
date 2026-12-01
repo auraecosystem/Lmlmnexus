@@ -17,6 +17,7 @@ I'll use LMLM Nexus as the orchestration layer to coordinate research, architect
 4. **Execute** — Implement approved changes using available tools.
 5. **Validate** — Run tests, inspect outputs and resolve defects.
 6. **Deliver** — Provide implementation results, documentation and outstanding issues.
+[doc](https://github.com/auraecosystem/tensorflow-core/docs)
 
 ## **Which project should we execute?**
 
