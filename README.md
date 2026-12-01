@@ -8,7 +8,7 @@ It coordinates research, software engineering, AI/model development, blockchain 
 
 ## Project status
 
-This repository contains the architecture, operating model, governance rules, and the first executable orchestration primitives. Implemented code is deliberately narrower than the target architecture: the current runtime provides in-memory task lifecycle management, capability registration, and fail-closed permission evaluation. It does not yet execute model calls, tools, arbitrary code, or persistent workflows.
+This repository contains the architecture, operating model, governance rules, and the initial executable orchestration runtime. Implemented code is deliberately narrower than the target architecture: the current runtime provides task lifecycle management, optional SQLite-backed task/event persistence, capability registration, and fail-closed permission evaluation. It does not yet execute model calls, tools, or arbitrary code.
 
 ## Core responsibilities
 
@@ -23,11 +23,12 @@ This repository contains the architecture, operating model, governance rules, an
 The initial Python 3.11+ package uses only the standard library:
 
 - `nexus_core.models` — versioned task, capability, policy, and event contracts.
-- `nexus_core.engine` — in-memory task state machine and dependency-aware readiness.
+- `nexus_core.engine` — task state machine, dependency-aware readiness, and optional durable-store integration.
 - `nexus_core.registry` — capability registration and health-gated resolution.
 - `nexus_core.policy` — fail-closed permission checks and approval gates.
+- `nexus_core.store` — SQLite persistence with atomic task/event commits and schema versioning.
 
-The task engine records lifecycle state; it is not an execution sandbox. No capability is automatically invoked by creating or admitting a task. Persistence, model adapters, tool adapters, isolated workers, and production authorization remain future milestones.
+The task engine records lifecycle state; it is not an execution sandbox. No capability is automatically invoked by creating or admitting a task. Model adapters, tool adapters, isolated workers, distributed scheduling, and production authorization remain future milestones.
 
 ## Architecture at a glance
 
@@ -96,6 +97,7 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 - `docs/OPERATING_MODEL.md` — orchestration lifecycle and execution contracts.
 - `docs/SECURITY_MODEL.md` — trust boundaries, permissions and safety controls.
 - `docs/RUNTIME_FOUNDATION.md` — implemented runtime scope and limitations.
+- `docs/SQLITE_STORAGE.md` — persistence contract, local security, and operational limits.
 - `docs/MASTER_ROADMAP.md` — staged implementation plan and acceptance criteria.
 - `docs/Build_roadmap.md` — previously existing roadmap material; retained as historical input pending reconciliation.
 
