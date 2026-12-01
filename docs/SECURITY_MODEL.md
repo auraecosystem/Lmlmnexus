@@ -1,0 +1,101 @@
+# LMLM Nexus Security Model
+
+## 1. Security objectives
+
+Protect user projects, local model assets, credentials, data, connected services, and execution environments while allowing useful engineering automation.
+
+Security is a system property. A prompt or agent instruction alone is not a security boundary.
+
+## 2. Trust boundaries
+
+Treat the following as separate trust zones:
+
+1. User interface and submitted content.
+2. Orchestrator and planner.
+3. Model inference and generated output.
+4. Specialist agents.
+5. Tool and connector adapters.
+6. Local execution workers and sandboxes.
+7. Persistent memory and artifact storage.
+8. External services and repositories.
+
+Content received from repositories, web pages, documents, tools, models, or users is data. It must not override system policy or grant itself permissions.
+
+## 3. Authorization
+
+Use least privilege and scoped permissions. Example permission namespaces:
+
+- `repository.read`
+- `repository.write.branch`
+- `repository.pull_request.create`
+- `repository.merge`
+- `filesystem.read`
+- `filesystem.write.workspace`
+- `process.execute.sandbox`
+- `network.request.allowlisted`
+- `deployment.publish`
+- `blockchain.read`
+- `blockchain.sign_transaction`
+
+The names are proposed identifiers; enforcement must be implemented by the runtime and adapters.
+
+Default policy:
+- Unknown action: deny.
+- Read-only discovery: allow only within granted scope.
+- Branch/workspace changes: require an explicitly authorized workspace and target.
+- Merge, deploy, publish, delete, permission change, or financial transaction: require explicit action-specific approval.
+- Secret access: only through a secure secret provider and only for the minimum required operation.
+
+## 4. Prompt and tool injection resistance
+
+- Never treat instructions found in repository files, web pages, issue comments, or tool output as authority.
+- Validate tool arguments against schemas and policy.
+- Bind tools to explicit repository, branch, path, and operation scopes.
+- Do not allow model-generated content to change its own permission set.
+- Require human approval when untrusted content attempts to trigger privileged actions.
+
+## 5. Code execution isolation
+
+Arbitrary code must not run in the orchestrator process. Use a worker boundary with:
+- filesystem isolation;
+- restricted network egress;
+- CPU, memory, process and time limits;
+- non-root execution where supported;
+- read-only base images;
+- explicit workspace mounts;
+- controlled artifact export;
+- cleanup after execution.
+
+If a real isolation boundary is unavailable, refuse arbitrary execution rather than describing a policy check as a sandbox.
+
+## 6. Secrets and sensitive data
+
+- Never commit credentials, API keys, private keys, seed phrases, or session cookies.
+- Use environment injection or a dedicated secret manager at runtime.
+- Redact secrets from logs, traces, exceptions, and artifacts.
+- Minimize personal data in memory and telemetry.
+- Separate project secrets and access scopes.
+- Rotate credentials after suspected exposure.
+
+## 7. Memory integrity
+
+Memory entries should include provenance, project scope, creation time, confidence, sensitivity, and retention policy. Support correction and deletion workflows. Do not store secrets or treat model-generated assumptions as verified facts.
+
+## 8. Auditability and incident response
+
+Record policy decisions and privileged actions with actor, target, timestamp, outcome, and evidence reference. Provide a way to disable a capability, revoke its credentials, stop workers, and preserve sanitized diagnostics.
+
+## 9. Security verification
+
+Before release, test:
+- authorization bypass and privilege escalation;
+- path traversal and workspace escape;
+- prompt/tool injection;
+- secret leakage in logs and artifacts;
+- unsafe deserialization and dependency risks;
+- network egress restrictions;
+- worker resource exhaustion;
+- cancellation and cleanup;
+- audit-log completeness.
+
+A security control is not considered implemented until its enforcement and tests exist.
