@@ -8,16 +8,26 @@ It coordinates research, software engineering, AI/model development, blockchain 
 
 ## Project status
 
-This repository is the source of truth for the LMLM Nexus architecture, operating model, governance rules, and implementation roadmap. Documentation in this repository describes the target system; a documented capability must not be treated as implemented until code and tests prove it.
+This repository contains the architecture, operating model, governance rules, and the first executable orchestration primitives. Implemented code is deliberately narrower than the target architecture: the current runtime provides in-memory task lifecycle management, capability registration, and fail-closed permission evaluation. It does not yet execute model calls, tools, arbitrary code, or persistent workflows.
 
 ## Core responsibilities
 
 - **Orchestrate:** decompose objectives into bounded tasks with dependencies and acceptance criteria.
-- **Route:** select an available internal model, specialist, tool, or connected integration based on capability and policy.
-- **Execute:** coordinate approved operations through explicit adapters and permission checks.
-- **Remember:** maintain project-scoped knowledge, decisions, artifacts, and execution history through pluggable memory providers.
-- **Verify:** require observable evidence from tests, builds, inspections, and external actions.
-- **Report:** distinguish completed work, recommendations, failures, and blockers.
+- **Route:** select registered capabilities only when enabled and healthy.
+- **Govern:** evaluate permissions and require explicit approval for side-effecting operations.
+- **Verify:** track task verification as an explicit lifecycle state.
+- **Report:** retain structured task events with actor, outcome, and timestamp.
+
+## Runtime foundation
+
+The initial Python 3.11+ package uses only the standard library:
+
+- `nexus_core.models` — versioned task, capability, policy, and event contracts.
+- `nexus_core.engine` — in-memory task state machine and dependency-aware readiness.
+- `nexus_core.registry` — capability registration and health-gated resolution.
+- `nexus_core.policy` — fail-closed permission checks and approval gates.
+
+The task engine records lifecycle state; it is not an execution sandbox. No capability is automatically invoked by creating or admitting a task. Persistence, model adapters, tool adapters, isolated workers, and production authorization remain future milestones.
 
 ## Architecture at a glance
 
@@ -80,9 +90,12 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 ## Repository map
 
 - `AGENTS.md` — repository-level instructions for AI coding agents.
+- `nexus_core/` — implemented core contracts, task engine, registry and policy.
+- `tests/` — unit and security regression tests.
 - `docs/ARCHITECTURE.md` — system components, boundaries and data flow.
 - `docs/OPERATING_MODEL.md` — orchestration lifecycle and execution contracts.
 - `docs/SECURITY_MODEL.md` — trust boundaries, permissions and safety controls.
+- `docs/RUNTIME_FOUNDATION.md` — implemented runtime scope and limitations.
 - `docs/MASTER_ROADMAP.md` — staged implementation plan and acceptance criteria.
 - `docs/Build_roadmap.md` — previously existing roadmap material; retained as historical input pending reconciliation.
 
@@ -98,9 +111,11 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 - Do not expose credentials, private keys, or sensitive user data.
 - Never report an action or test as successful without evidence.
 
-## Implementation status
+## Quick start
 
-This mirror establishes the architecture and operating contract. It is not, by itself, a completed autonomous agent runtime. Runtime services, model adapters, persistent memory, policy enforcement, and tool integrations must be implemented and tested separately.
+```bash
+python -m unittest discover -s tests -v
+```
 
 ## Contribution
 
