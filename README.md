@@ -97,6 +97,7 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 - `docs/SECURITY_MODEL.md` — trust boundaries, permissions and safety controls.
 - `docs/RUNTIME_FOUNDATION.md` — implemented runtime scope and limitations.
 - `docs/MASTER_ROADMAP.md` — staged implementation plan and acceptance criteria.
+- `docs/integrations/GEMINI_TOOLCHAIN.md` — optional Gemini documentation MCP, development skill, Antigravity plugin, and CLI setup.
 - `docs/Build_roadmap.md` — previously existing roadmap material; retained as historical input pending reconciliation.
 
 ## Operating principles
