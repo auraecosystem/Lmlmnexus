@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from .models import ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
+from .policy import verify_decision
 
 
 class TaskError(ValueError):
@@ -88,6 +89,12 @@ class TaskEngine:
         task = self.get_task(task_id)
         if task.status is not TaskStatus.PLANNED:
             raise TaskError("Only planned tasks can be admitted")
+        if not verify_decision(
+            decision, task_id=task.id,
+            required_permissions=task.required_permissions,
+            side_effects=task.side_effects,
+        ):
+            raise TaskError("Policy decision is invalid, untrusted, stale, or scoped to another task")
         if not decision.allowed:
             target = TaskStatus.AWAITING_APPROVAL if decision.requires_approval else TaskStatus.BLOCKED
             return self.transition(task_id, target, actor="policy_engine", outcome=decision.reason)
