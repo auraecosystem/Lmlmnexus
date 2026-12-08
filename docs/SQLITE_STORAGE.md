@@ -6,7 +6,7 @@
 
 ## Data model
 
-- `tasks`: current task state, including project, criteria, dependency IDs, permissions, side effects, metadata, timestamps, status, and contract version.
+- `tasks`: current task state, including project, criteria, dependency IDs, permissions, side effects, metadata, timestamps, status, monotonic revision, and contract version.
 - `execution_events`: append-only event history linked to tasks by a foreign key.
 - `PRAGMA user_version`: schema migration version.
 
@@ -14,7 +14,7 @@ Indexes support project-scoped task listing and task-scoped event retrieval.
 
 ## Consistency and failure behavior
 
-The store performs task upsert and event append inside one transaction. `TaskEngine` calls the store before updating its in-memory dictionaries. If serialization or SQLite persistence fails, the task/event pair is not committed and the in-memory view is not advanced.
+Task creation uses an insert; it cannot silently overwrite an existing task ID. Every later transition supplies the revision it read. The store updates the task only when the persisted revision matches that expected value, then appends the event in the same transaction. A stale revision raises `StoreConflictError` and rolls back the entire transaction. Approval nonce consumption, revision compare-and-swap, task update, and event append are one atomic transaction. `TaskEngine` updates its in-memory dictionaries only after the store commits successfully.
 
 ## Local security
 
@@ -28,6 +28,8 @@ from nexus_core import SQLiteStore, TaskEngine
 with SQLiteStore(".nexus/state.db") as store:
     engine = TaskEngine(store=store)
 ```
+
+Schema version 3 adds a monotonic task revision; schema version 2 databases are migrated automatically. CAS coordinates writers sharing the same SQLite database. It does not provide distributed coordination across independent database files.
 
 ## Current limits
 
