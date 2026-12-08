@@ -208,6 +208,13 @@ class TaskEngineTests(unittest.TestCase):
         with self.assertRaisesRegex(TaskError, "another task"):
             self.engine.admit(second.id, self.evaluate(first))
 
+    def test_task_revision_increments_on_each_transition(self) -> None:
+        task = self.create()
+        planned = self.engine.plan(task.id)
+        self.assertEqual(planned.revision, task.revision + 1)
+        ready = self.engine.admit(task.id, self.evaluate(task))
+        self.assertEqual(ready.revision, planned.revision + 1)
+
     def test_invalid_transition_is_rejected(self) -> None:
         task = self.create()
         with self.assertRaises(TaskError):
