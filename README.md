@@ -8,7 +8,7 @@ It coordinates research, software engineering, AI/model development, blockchain 
 
 ## Project status
 
-This repository contains the architecture, operating model, governance rules, and the initial executable orchestration runtime. Implemented code is deliberately narrower than the target architecture: the current runtime provides task lifecycle management, optional SQLite-backed task/event persistence, capability registration, and fail-closed permission evaluation. It does not yet execute model calls, tools, or arbitrary code.
+This repository contains the architecture, operating model, governance rules, and the initial executable orchestration runtime. Implemented code is deliberately narrower than the target architecture: the current runtime provides task lifecycle management, optional SQLite-backed task/event persistence, capability registration, fail-closed permission evaluation, and strict INI configuration loading. It does not yet execute model calls, tools, or arbitrary code.
 
 ## Core responsibilities
 
@@ -27,6 +27,9 @@ The initial Python 3.11+ package uses only the standard library:
 - `nexus_core.registry` — capability registration and health-gated resolution.
 - `nexus_core.policy` — fail-closed permission checks and approval gates.
 - `nexus_core.store` — SQLite persistence with atomic task/event commits and schema versioning.
+- `nexus_core.config` — strict UTF-8 INI parsing/loading with duplicate rejection and interpolation disabled.
+
+See [Configuration](docs/CONFIGURATION.md) for the configuration API and its security boundaries.
 
 The task engine records lifecycle state; it is not an execution sandbox. No capability is automatically invoked by creating or admitting a task. Model adapters, tool adapters, isolated workers, distributed scheduling, and production authorization remain future milestones.
 
@@ -91,9 +94,10 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 ## Repository map
 
 - `AGENTS.md` — repository-level instructions for AI coding agents.
-- `nexus_core/` — implemented core contracts, task engine, registry and policy.
+- `nexus_core/` — implemented core contracts, task engine, registry, policy, and configuration.
 - `tests/` — unit and security regression tests.
 - `docs/ARCHITECTURE.md` — system components, boundaries and data flow.
+- `docs/CONFIGURATION.md` — INI configuration API and trust boundaries.
 - `docs/OPERATING_MODEL.md` — orchestration lifecycle and execution contracts.
 - `docs/SECURITY_MODEL.md` — trust boundaries, permissions and safety controls.
 - `docs/RUNTIME_FOUNDATION.md` — implemented runtime scope and limitations.
