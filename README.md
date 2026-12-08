@@ -20,15 +20,16 @@ This repository contains the architecture, operating model, governance rules, an
 
 ## Runtime foundation
 
-The initial Python 3.11+ package uses only the standard library:
+The Python 3.11+ package uses the standard library for core orchestration and `cryptography` for Ed25519 approval verification:
 
 - `nexus_core.models` — versioned task, capability, policy, and event contracts.
 - `nexus_core.engine` — task state machine, dependency-aware readiness, and optional durable-store integration.
 - `nexus_core.registry` — capability registration and health-gated resolution.
 - `nexus_core.policy` — fail-closed permission checks and approval gates.
+- `nexus_core.approval` — Ed25519 signature verification, trusted issuer/key-ID rotation, principal allowlists, and task-scope authorization.
 - `nexus_core.store` — SQLite persistence with atomic task/event commits and schema versioning.
 
-The task engine records lifecycle state; it is not an execution sandbox. No capability is automatically invoked by creating or admitting a task. Model adapters, tool adapters, isolated workers, distributed scheduling, and production authorization remain future milestones.
+The task engine records lifecycle state; it is not an execution sandbox. No capability is automatically invoked by creating or admitting a task. Model adapters, tool adapters, isolated workers, distributed scheduling, and production identity proofing/key provisioning remain future milestones. The Ed25519 verifier is production-oriented cryptographic enforcement, but deployments must provision issuer public keys and implement the scope-authorization callback from authoritative identity/authorization data.
 
 ## Architecture at a glance
 
@@ -117,6 +118,7 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 ## Quick start
 
 ```bash
+python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
