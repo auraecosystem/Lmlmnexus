@@ -17,7 +17,7 @@ _APPROVAL_PREFIXES = ("repository.write", "filesystem.write", "deployment.", "fi
 _DECISION_KEY = secrets.token_bytes(32)
 
 
-def _scope_digest(task_id: str, required: frozenset[str], effects: tuple[str, ...]) -> str:
+def task_scope_digest(task_id: str, required: frozenset[str], effects: tuple[str, ...]) -> str:
     payload = json.dumps(
         {"task_id": task_id, "required_permissions": sorted(required), "side_effects": list(effects)},
         sort_keys=True, separators=(",", ":"),
@@ -58,7 +58,7 @@ def verify_decision(
 ) -> bool:
     if decision.task_id != task_id:
         return False
-    expected_scope = _scope_digest(task_id, required_permissions, side_effects)
+    expected_scope = task_scope_digest(task_id, required_permissions, side_effects)
     if decision.scope_digest != expected_scope or not decision.proof:
         return False
     expected_proof = hmac.new(_DECISION_KEY, _proof_payload(decision), hashlib.sha256).hexdigest()
@@ -77,7 +77,7 @@ class PolicyEngine:
         required = frozenset(required_permissions)
         granted = frozenset(granted_permissions)
         effects = tuple(side_effects)
-        scope = _scope_digest(task_id, required, effects)
+        scope = task_scope_digest(task_id, required, effects)
         missing = required - granted
         if missing:
             return _seal(PolicyDecision(

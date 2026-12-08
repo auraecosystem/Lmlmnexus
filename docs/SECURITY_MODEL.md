@@ -81,11 +81,17 @@ If a real isolation boundary is unavailable, refuse arbitrary execution rather t
 
 Memory entries should include provenance, project scope, creation time, confidence, sensitivity, and retention policy. Support correction and deletion workflows. Do not store secrets or treat model-generated assumptions as verified facts.
 
-## 8. Auditability and incident response
+## 8. Approval assertion contract
+
+The engine accepts approval only as an immutable, task-scoped assertion containing a principal identifier, trusted issuer, task ID, permission/effect scope digest, issue and expiry timestamps, nonce, and signature. The configured verifier adapter must validate the signature, issuer trust, principal identity, and authorization for the requested scope. An actor string is not authentication.
+
+The engine independently checks scope, timezone-aware timestamps, expiry, future issuance, required fields, and nonce reuse. It records issuer, principal, nonce, scope digest, and expiry in event evidence. Replay checks use loaded event history when durable storage is configured. The in-process lock protects calls within one engine instance only; multi-process deployments require an atomic shared nonce store with a uniqueness constraint. The test verifier is not production-ready. No built-in identity provider or key management is included.
+
+## 9. Auditability and incident response
 
 Record policy decisions and privileged actions with actor, target, timestamp, outcome, and evidence reference. Provide a way to disable a capability, revoke its credentials, stop workers, and preserve sanitized diagnostics.
 
-## 9. Security verification
+## 10. Security verification
 
 Before release, test:
 - authorization bypass and privilege escalation;
