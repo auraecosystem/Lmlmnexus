@@ -89,6 +89,7 @@ class ApprovalGrant:
     expires_at: datetime
     nonce: str
     signature: str
+    key_id: str = "default"
 
 
 @dataclass(frozen=True, slots=True)
