@@ -53,8 +53,11 @@ class Ed25519ApprovalVerifierTests(unittest.TestCase):
             "signature": "",
             "key_id": "issuer-key-2026-a",
         }
+        signature_override = overrides.pop("signature", None)
         values.update(overrides)
         unsigned = ApprovalGrant(**values)
+        if signature_override is not None:
+            return replace(unsigned, signature=signature_override)
         signature = base64.urlsafe_b64encode(
             self.private_key.sign(approval_signing_payload(unsigned))
         ).decode("ascii").rstrip("=")
@@ -98,7 +101,8 @@ class Ed25519ApprovalVerifierTests(unittest.TestCase):
     def test_malformed_signature_and_naive_timestamps_are_rejected(self) -> None:
         grant = self.make_grant(signature="not-a-signature")
         self.assertFalse(self.verifier.verify(grant))
-        naive = self.make_grant(issued_at=utc_now().replace(tzinfo=None))
+        valid = self.make_grant()
+        naive = replace(valid, issued_at=valid.issued_at.replace(tzinfo=None))
         self.assertFalse(self.verifier.verify(naive))
 
     def test_key_rotation_supports_overlapping_key_ids_and_revocation(self) -> None:
