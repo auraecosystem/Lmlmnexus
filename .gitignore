@@ -6,3 +6,6 @@
 *.sqlite-shm
 *.sqlite3-wal
 *.sqlite3-shm
+# macOS privacy and permission databases
+**/Library/Application Support/com.apple.TCC/
+**/TCC.db

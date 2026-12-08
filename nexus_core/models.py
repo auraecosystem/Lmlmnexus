@@ -48,6 +48,7 @@ class Task:
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    revision: int = 0
     contract_version: str = CONTRACT_VERSION
 
 
@@ -88,6 +89,7 @@ class ApprovalGrant:
     expires_at: datetime
     nonce: str
     signature: str
+    key_id: str = "default"
 
 
 @dataclass(frozen=True, slots=True)

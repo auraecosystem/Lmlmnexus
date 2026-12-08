@@ -10,11 +10,15 @@ from typing import Any
 
 from .models import ExecutionEvent, Task, TaskStatus
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 
 class StoreError(RuntimeError):
     """Raised when durable Nexus state cannot be read or written safely."""
+
+
+class StoreConflictError(StoreError):
+    """Raised when a task revision no longer matches the persisted revision."""
 
 
 class SQLiteStore:
@@ -54,9 +58,16 @@ class SQLiteStore:
     def close(self) -> None:
         self._connection.close()
 
-    def commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None:
-        """Atomically persist task/event state and optionally consume an approval nonce."""
+    def commit(
+        self, task: Task, event: ExecutionEvent, *,
+        approval_nonce: str | None = None, expected_revision: int | None = None,
+    ) -> None:
+        """Atomically persist task/event state with optional revision compare-and-swap."""
         try:
+            if expected_revision is None and task.revision != 0:
+                raise StoreError("New tasks must start at revision 0")
+            if expected_revision is not None and task.revision != expected_revision + 1:
+                raise StoreError("Task updates must increment the expected revision by exactly one")
             task_values = self._task_values(task)
             event_values = self._event_values(event)
             with self._connection:
@@ -66,25 +77,28 @@ class SQLiteStore:
                         VALUES (?, ?, datetime('now'))""",
                         (approval_nonce, task.id),
                     )
-                self._connection.execute(
-                    """INSERT INTO tasks (
-                        id, project_id, objective, acceptance_criteria, dependencies,
-                        required_permissions, side_effects, status, created_at,
-                        updated_at, metadata, contract_version
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        project_id=excluded.project_id,
-                        objective=excluded.objective,
-                        acceptance_criteria=excluded.acceptance_criteria,
-                        dependencies=excluded.dependencies,
-                        required_permissions=excluded.required_permissions,
-                        side_effects=excluded.side_effects,
-                        status=excluded.status,
-                        updated_at=excluded.updated_at,
-                        metadata=excluded.metadata,
-                        contract_version=excluded.contract_version""",
-                    task_values,
-                )
+                if expected_revision is None:
+                    self._connection.execute(
+                        """INSERT INTO tasks (
+                            id, project_id, objective, acceptance_criteria, dependencies,
+                            required_permissions, side_effects, status, created_at,
+                            updated_at, metadata, revision, contract_version
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        task_values,
+                    )
+                else:
+                    cursor = self._connection.execute(
+                        """UPDATE tasks SET
+                            project_id=?, objective=?, acceptance_criteria=?, dependencies=?,
+                            required_permissions=?, side_effects=?, status=?, created_at=?,
+                            updated_at=?, metadata=?, revision=?, contract_version=?
+                        WHERE id=? AND revision=?""",
+                        (*task_values[1:], task.id, expected_revision),
+                    )
+                    if cursor.rowcount != 1:
+                        raise StoreConflictError(
+                            f"Task {task.id} changed concurrently; expected revision {expected_revision}"
+                        )
                 self._connection.execute(
                     """INSERT INTO execution_events (
                         task_id, event_type, actor, outcome, timestamp, evidence,
@@ -178,6 +192,13 @@ class SQLiteStore:
                     CREATE INDEX idx_approval_nonces_task ON approval_nonces(task_id);
                     PRAGMA user_version = 2;"""
                 )
+            version = 2
+        if version == 2:
+            with self._connection:
+                self._connection.execute(
+                    "ALTER TABLE tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
+                )
+                self._connection.execute("PRAGMA user_version = 3")
 
     @staticmethod
     def _json(value: Any) -> str:
@@ -190,7 +211,7 @@ class SQLiteStore:
             cls._json(task.acceptance_criteria), cls._json(task.dependencies),
             cls._json(sorted(task.required_permissions)), cls._json(task.side_effects),
             task.status.value, task.created_at.isoformat(), task.updated_at.isoformat(),
-            cls._json(dict(task.metadata)), task.contract_version,
+            cls._json(dict(task.metadata)), task.revision, task.contract_version,
         )
 
     @classmethod
@@ -213,7 +234,8 @@ class SQLiteStore:
             status=TaskStatus(row["status"]),
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"]),
-            metadata=json.loads(row["metadata"]), contract_version=row["contract_version"],
+            metadata=json.loads(row["metadata"]), revision=row["revision"],
+            contract_version=row["contract_version"],
         )
 
     @staticmethod
