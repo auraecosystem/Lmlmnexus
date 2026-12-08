@@ -64,6 +64,10 @@ class SQLiteStore:
     ) -> None:
         """Atomically persist task/event state with optional revision compare-and-swap."""
         try:
+            if expected_revision is None and task.revision != 0:
+                raise StoreError("New tasks must start at revision 0")
+            if expected_revision is not None and task.revision != expected_revision + 1:
+                raise StoreError("Task updates must increment the expected revision by exactly one")
             task_values = self._task_values(task)
             event_values = self._event_values(event)
             with self._connection:
