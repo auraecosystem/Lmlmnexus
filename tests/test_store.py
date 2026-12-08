@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from nexus_core import ExecutionEvent, SQLiteStore, StoreError, TaskEngine, TaskStatus
+from nexus_core import ExecutionEvent, SQLiteStore, StoreError, TaskEngine, TaskError, TaskStatus
 
 
 class SQLiteStoreTests(unittest.TestCase):
@@ -72,8 +72,10 @@ class SQLiteStoreTests(unittest.TestCase):
             first_engine = TaskEngine(store=first)
             second_engine = TaskEngine(store=second)
             first_engine.plan(task.id)
-            with self.assertRaisesRegex(Exception, "changed concurrently"):
+            with self.assertRaisesRegex(TaskError, "changed concurrently"):
                 second_engine.plan(task.id)
+            self.assertEqual(second_engine.get_task(task.id).status, TaskStatus.PLANNED)
+            self.assertEqual(second_engine.get_task(task.id).revision, 1)
             persisted = first.get_task(task.id)
             self.assertEqual(persisted.status, TaskStatus.PLANNED)
             self.assertEqual(persisted.revision, 1)
@@ -81,6 +83,7 @@ class SQLiteStoreTests(unittest.TestCase):
         finally:
             first.close()
             second.close()
+            self.store.close()
             self.store = SQLiteStore(":memory:")
             self.engine = TaskEngine(store=self.store)
 
