@@ -21,7 +21,7 @@ class ApprovalVerifier(Protocol):
 
 
 class TaskStore(Protocol):
-    def commit(self, task: Task, event: ExecutionEvent) -> None: ...
+    def commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None: ...
     def get_task(self, task_id: str) -> Task | None: ...
     def list_tasks(self, *, project_id: str | None = None) -> tuple[Task, ...]: ...
     def list_events(self, *, task_id: str | None = None) -> tuple[ExecutionEvent, ...]: ...
@@ -149,11 +149,17 @@ class TaskEngine:
                 f"approval_scope:{grant.scope_digest}",
                 f"approval_expires_at:{grant.expires_at.isoformat()}",
             )
-            return self._transition(
-                task_id, TaskStatus.READY, actor=grant.principal_id,
-                outcome="verified explicit approval granted",
-                _approval_authorized=True, evidence=evidence,
-            )
+            try:
+                return self._transition(
+                    task_id, TaskStatus.READY, actor=grant.principal_id,
+                    outcome="verified explicit approval granted",
+                    _approval_authorized=True, evidence=evidence,
+                    approval_nonce=grant.nonce,
+                )
+            except Exception as exc:
+                raise TaskError(
+                    "Approval grant could not be committed; its nonce may already be consumed"
+                ) from exc
 
     def transition(
         self, task_id: str, target: TaskStatus, *, actor: str = "orchestrator",
@@ -165,6 +171,7 @@ class TaskEngine:
     def _transition(
         self, task_id: str, target: TaskStatus, *, actor: str,
         outcome: str, _approval_authorized: bool = False, evidence: tuple[str, ...] = (),
+        approval_nonce: str | None = None,
     ) -> Task:
         current = self.get_task(task_id)
         if target not in _ALLOWED_TRANSITIONS[current.status]:
@@ -175,7 +182,7 @@ class TaskEngine:
             self._ensure_dependencies_succeeded(current)
         updated = replace(current, status=target, updated_at=utc_now())
         event = ExecutionEvent(task_id=task_id, event_type=f"task.{target.value}", actor=actor, outcome=outcome, evidence=evidence)
-        self._commit(updated, event)
+        self._commit(updated, event, approval_nonce=approval_nonce)
         return updated
 
     def ready_tasks(self, *, project_id: str | None = None) -> tuple[Task, ...]:
@@ -195,9 +202,12 @@ class TaskEngine:
         if incomplete:
             raise TaskError(f"Dependencies are not complete: {', '.join(incomplete)}")
 
-    def _commit(self, task: Task, event: ExecutionEvent) -> None:
+    def _commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None:
         # Persist first: a storage failure must not mutate the in-memory view.
         if self._store is not None:
-            self._store.commit(task, event)
+            if approval_nonce is None:
+                self._store.commit(task, event)
+            else:
+                self._store.commit(task, event, approval_nonce=approval_nonce)
         self._tasks[task.id] = task
         self._events.append(event)
