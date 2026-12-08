@@ -39,6 +39,21 @@ class SQLiteStoreTests(unittest.TestCase):
         self.assertEqual(self.store.get_task(task.id).status, TaskStatus.PLANNED)
         self.assertEqual(len(self.store.list_events(task_id=task.id)), 2)
 
+    def test_approval_nonce_is_consumed_atomically_and_persistently(self) -> None:
+        task = self.engine.create_task(project_id="p1", objective="Approval nonce", acceptance_criteria=["Unique"])
+        event = ExecutionEvent(task_id=task.id, event_type="task.approved", actor="reviewer", outcome="approved")
+        self.store.commit(task, event, approval_nonce="globally-unique-nonce")
+        self.store.close()
+        reopened = SQLiteStore(self.db_path)
+        try:
+            with self.assertRaises(StoreError):
+                reopened.commit(task, event, approval_nonce="globally-unique-nonce")
+            self.assertEqual(len(reopened.list_events(task_id=task.id)), 2)
+        finally:
+            reopened.close()
+        self.store = SQLiteStore(":memory:")
+        self.engine = TaskEngine(store=self.store)
+
     def test_new_database_file_is_owner_only(self) -> None:
         self.assertEqual(os.stat(self.db_path).st_mode & 0o777, 0o600)
 
