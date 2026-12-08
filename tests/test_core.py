@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import replace
+from datetime import timedelta
+
+from nexus_core.models import ApprovalGrant, utc_now
+from nexus_core.policy import task_scope_digest
 
 from nexus_core import (
     Capability,
@@ -77,9 +81,14 @@ class PolicyEngineTests(unittest.TestCase):
         self.assertTrue(decision.requires_approval)
 
 
+class AcceptApprovalVerifier:
+    def verify(self, grant):
+        return grant.signature == "test-signature" and grant.issuer == "test-issuer"
+
+
 class TaskEngineTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = TaskEngine()
+        self.engine = TaskEngine(approval_verifier=AcceptApprovalVerifier())
         self.policy = PolicyEngine()
 
     def create(self, *, dependencies=()):
@@ -122,6 +131,15 @@ class TaskEngineTests(unittest.TestCase):
         self.engine.transition(first.id, TaskStatus.SUCCEEDED)
         self.assertEqual([item.id for item in self.engine.ready_tasks()], [second.id])
 
+    def approval_grant(self, task, *, nonce="nonce-1", expires_at=None, signature="test-signature"):
+        now = utc_now()
+        return ApprovalGrant(
+            principal_id="reviewer-123", issuer="test-issuer", task_id=task.id,
+            scope_digest=task_scope_digest(task.id, task.required_permissions, task.side_effects),
+            issued_at=now - timedelta(seconds=1), expires_at=expires_at or now + timedelta(minutes=5),
+            nonce=nonce, signature=signature,
+        )
+
     def test_approval_gate_cannot_be_bypassed(self) -> None:
         task = self.engine.create_task(
             project_id="test-project",
@@ -137,7 +155,29 @@ class TaskEngineTests(unittest.TestCase):
             self.engine.transition(task.id, TaskStatus.READY)
         with self.assertRaises(TypeError):
             self.engine.transition(task.id, TaskStatus.READY, approval_granted=True)
-        self.assertEqual(self.engine.approve(task.id, approved=True).status, TaskStatus.READY)
+        self.assertEqual(self.engine.approve(task.id, self.approval_grant(task)).status, TaskStatus.READY)
+
+    def test_approval_grant_rejects_invalid_signature_and_expiry(self) -> None:
+        task = self.engine.create_task(project_id="p", objective="write", acceptance_criteria=["review"], required_permissions={"repository.write"}, side_effects=["write"])
+        self.engine.plan(task.id)
+        self.engine.admit(task.id, self.evaluate(task))
+        expired = self.approval_grant(task, expires_at=utc_now() - timedelta(seconds=1))
+        with self.assertRaisesRegex(TaskError, "expired"):
+            self.engine.approve(task.id, expired)
+        invalid = self.approval_grant(task, nonce="nonce-2", signature="bad")
+        with self.assertRaisesRegex(TaskError, "invalid"):
+            self.engine.approve(task.id, invalid)
+
+    def test_approval_event_records_nonce_and_rejects_replay(self) -> None:
+        task = self.engine.create_task(project_id="p", objective="write", acceptance_criteria=["review"], required_permissions={"repository.write"}, side_effects=["write"])
+        self.engine.plan(task.id)
+        self.engine.admit(task.id, self.evaluate(task))
+        grant = self.approval_grant(task)
+        self.engine.approve(task.id, grant)
+        event = self.engine.events(task_id=task.id)[-1]
+        self.assertIn("approval_nonce:nonce-1", event.evidence)
+        with self.assertRaisesRegex(TaskError, "Only tasks awaiting approval"):
+            self.engine.approve(task.id, grant)
 
     def test_forged_policy_decision_is_rejected(self) -> None:
         task = self.create()
