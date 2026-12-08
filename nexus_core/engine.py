@@ -239,8 +239,13 @@ class TaskEngine:
                         expected_revision=expected_revision,
                     )
                 except StoreConflictError as exc:
+                    # Refresh the local snapshot so callers cannot keep acting on
+                    # stale task or dependency state after a rejected write.
+                    self._tasks = {item.id: item for item in self._store.list_tasks()}
+                    self._events = list(self._store.list_events())
                     raise TaskError(
-                        "Task state changed concurrently; reload the task before retrying"
+                        "Task state changed concurrently; local state was refreshed. "
+                        "Re-evaluate policy and retry against the current task revision"
                     ) from exc
         self._tasks[task.id] = task
         self._events.append(event)
