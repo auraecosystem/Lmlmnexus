@@ -118,6 +118,7 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 ## Quick start
 
 ```bash
+python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
