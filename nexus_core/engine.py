@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from threading import RLock
 from typing import Protocol
 from uuid import uuid4
 
-from .models import ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
-from .policy import verify_decision
+from .models import ApprovalGrant, ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
+from .policy import task_scope_digest, verify_decision
 
 
 class TaskError(ValueError):
     """Raised for invalid task definitions or lifecycle transitions."""
+
+
+class ApprovalVerifier(Protocol):
+    """Validates grant signatures, issuer trust, identity and authorization."""
+    def verify(self, grant: ApprovalGrant) -> bool: ...
 
 
 class TaskStore(Protocol):
@@ -38,8 +44,10 @@ _ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
 class TaskEngine:
     """Tracks tasks; optional store restores state and persists each mutation."""
 
-    def __init__(self, store: TaskStore | None = None) -> None:
+    def __init__(self, store: TaskStore | None = None, *, approval_verifier: ApprovalVerifier | None = None) -> None:
         self._store = store
+        self._approval_verifier = approval_verifier
+        self._approval_lock = RLock()
         self._tasks: dict[str, Task] = {}
         self._events: list[ExecutionEvent] = []
         if store is not None:
@@ -101,22 +109,51 @@ class TaskEngine:
         self._ensure_dependencies_succeeded(task)
         return self.transition(task_id, TaskStatus.READY, actor="policy_engine", outcome=decision.reason)
 
-    def approve(self, task_id: str, *, approved: bool, actor: str = "human_approver") -> Task:
-        """Apply an approval supplied by a trusted integration boundary.
+    def approve(self, task_id: str, grant: ApprovalGrant) -> Task:
+        """Apply a signed assertion validated by the configured trust adapter.
 
-        The caller must authenticate the approver and authorize this decision.
-        This method does not itself authenticate a human or verify credentials.
+        Identity proofing, signature verification, issuer trust and principal
+        authorization belong to the injected verifier; this engine does not
+        authenticate humans itself.
         """
-        task = self.get_task(task_id)
-        if task.status is not TaskStatus.AWAITING_APPROVAL:
-            raise TaskError("Only tasks awaiting approval can be approved")
-        if not approved:
-            return self.transition(task_id, TaskStatus.BLOCKED, actor=actor, outcome="approval denied")
-        self._ensure_dependencies_succeeded(task)
-        return self._transition(
-            task_id, TaskStatus.READY, actor=actor,
-            outcome="explicit approval granted", _approval_authorized=True,
-        )
+        with self._approval_lock:
+            task = self.get_task(task_id)
+            if task.status is not TaskStatus.AWAITING_APPROVAL:
+                raise TaskError("Only tasks awaiting approval can be approved")
+            verifier = self._approval_verifier
+            if verifier is None:
+                raise TaskError("No approval verifier is configured")
+            now = utc_now()
+            if not all((grant.principal_id.strip(), grant.issuer.strip(), grant.nonce.strip(), grant.signature.strip())):
+                raise TaskError("Approval grant identity, issuer, nonce and signature are required")
+            expected_scope = task_scope_digest(task.id, task.required_permissions, task.side_effects)
+            if grant.task_id != task.id or grant.scope_digest != expected_scope:
+                raise TaskError("Approval grant is scoped to a different task or permission set")
+            if grant.issued_at.tzinfo is None or grant.expires_at.tzinfo is None:
+                raise TaskError("Approval grant timestamps must be timezone-aware")
+            if grant.issued_at > now or grant.expires_at <= now or grant.expires_at <= grant.issued_at:
+                raise TaskError("Approval grant is expired or has invalid time bounds")
+            if any(f"approval_nonce:{grant.nonce}" in event.evidence for event in self._events):
+                raise TaskError("Approval grant nonce has already been used")
+            try:
+                verified = verifier.verify(grant)
+            except Exception as exc:
+                raise TaskError("Approval verifier failed closed") from exc
+            if not verified:
+                raise TaskError("Approval grant signature or authorization is invalid")
+            self._ensure_dependencies_succeeded(task)
+            evidence = (
+                f"approval_issuer:{grant.issuer}",
+                f"approval_principal:{grant.principal_id}",
+                f"approval_nonce:{grant.nonce}",
+                f"approval_scope:{grant.scope_digest}",
+                f"approval_expires_at:{grant.expires_at.isoformat()}",
+            )
+            return self._transition(
+                task_id, TaskStatus.READY, actor=grant.principal_id,
+                outcome="verified explicit approval granted",
+                _approval_authorized=True, evidence=evidence,
+            )
 
     def transition(
         self, task_id: str, target: TaskStatus, *, actor: str = "orchestrator",
@@ -127,7 +164,7 @@ class TaskEngine:
 
     def _transition(
         self, task_id: str, target: TaskStatus, *, actor: str,
-        outcome: str, _approval_authorized: bool = False,
+        outcome: str, _approval_authorized: bool = False, evidence: tuple[str, ...] = (),
     ) -> Task:
         current = self.get_task(task_id)
         if target not in _ALLOWED_TRANSITIONS[current.status]:
@@ -137,7 +174,7 @@ class TaskEngine:
         if target is TaskStatus.RUNNING:
             self._ensure_dependencies_succeeded(current)
         updated = replace(current, status=target, updated_at=utc_now())
-        event = ExecutionEvent(task_id=task_id, event_type=f"task.{target.value}", actor=actor, outcome=outcome)
+        event = ExecutionEvent(task_id=task_id, event_type=f"task.{target.value}", actor=actor, outcome=outcome, evidence=evidence)
         self._commit(updated, event)
         return updated
 
