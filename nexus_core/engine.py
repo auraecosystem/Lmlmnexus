@@ -205,6 +205,9 @@ class TaskEngine:
     def _commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None:
         # Persist first: a storage failure must not mutate the in-memory view.
         if self._store is not None:
-            self._store.commit(task, event, approval_nonce=approval_nonce)
+            if approval_nonce is None:
+                self._store.commit(task, event)
+            else:
+                self._store.commit(task, event, approval_nonce=approval_nonce)
         self._tasks[task.id] = task
         self._events.append(event)
