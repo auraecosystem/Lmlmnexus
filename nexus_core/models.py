@@ -77,6 +77,20 @@ class PolicyDecision:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovalGrant:
+    """Signed, task-scoped approval assertion from an external identity service."""
+
+    principal_id: str
+    issuer: str
+    task_id: str
+    scope_digest: str
+    issued_at: datetime
+    expires_at: datetime
+    nonce: str
+    signature: str
+
+
+@dataclass(frozen=True, slots=True)
 class ExecutionEvent:
     task_id: str
     event_type: str
