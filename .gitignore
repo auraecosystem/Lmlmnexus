@@ -1,0 +1,11 @@
+# Local Nexus state and SQLite artifacts
+.nexus/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+# macOS privacy and permission databases
+**/Library/Application Support/com.apple.TCC/
+**/TCC.db
