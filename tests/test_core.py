@@ -135,6 +135,8 @@ class TaskEngineTests(unittest.TestCase):
         self.assertEqual(self.engine.admit(task.id, decision).status, TaskStatus.AWAITING_APPROVAL)
         with self.assertRaises(TaskError):
             self.engine.transition(task.id, TaskStatus.READY)
+        with self.assertRaises(TypeError):
+            self.engine.transition(task.id, TaskStatus.READY, approval_granted=True)
         self.assertEqual(self.engine.approve(task.id, approved=True).status, TaskStatus.READY)
 
     def test_forged_policy_decision_is_rejected(self) -> None:
