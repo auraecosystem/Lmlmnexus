@@ -10,7 +10,7 @@ from typing import Any
 
 from .models import ExecutionEvent, Task, TaskStatus
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 
 class StoreError(RuntimeError):
@@ -54,12 +54,18 @@ class SQLiteStore:
     def close(self) -> None:
         self._connection.close()
 
-    def commit(self, task: Task, event: ExecutionEvent) -> None:
-        """Atomically upsert task state and append its corresponding event."""
+    def commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None:
+        """Atomically persist task/event state and optionally consume an approval nonce."""
         try:
             task_values = self._task_values(task)
             event_values = self._event_values(event)
             with self._connection:
+                if approval_nonce is not None:
+                    self._connection.execute(
+                        """INSERT INTO approval_nonces (nonce, task_id, consumed_at)
+                        VALUES (?, ?, datetime('now'))""",
+                        (approval_nonce, task.id),
+                    )
                 self._connection.execute(
                     """INSERT INTO tasks (
                         id, project_id, objective, acceptance_criteria, dependencies,
@@ -159,6 +165,18 @@ class SQLiteStore:
                     );
                     CREATE INDEX idx_events_task_id ON execution_events(task_id, id);
                     PRAGMA user_version = 1;"""
+                )
+            version = 1
+        if version == 1:
+            with self._connection:
+                self._connection.executescript(
+                    """CREATE TABLE approval_nonces (
+                        nonce TEXT PRIMARY KEY,
+                        task_id TEXT NOT NULL REFERENCES tasks(id),
+                        consumed_at TEXT NOT NULL
+                    );
+                    CREATE INDEX idx_approval_nonces_task ON approval_nonces(task_id);
+                    PRAGMA user_version = 2;"""
                 )
 
     @staticmethod
