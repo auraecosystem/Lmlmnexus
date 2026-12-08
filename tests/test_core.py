@@ -157,6 +157,15 @@ class TaskEngineTests(unittest.TestCase):
             self.engine.transition(task.id, TaskStatus.READY, approval_granted=True)
         self.assertEqual(self.engine.approve(task.id, self.approval_grant(task)).status, TaskStatus.READY)
 
+    def test_approval_requires_configured_verifier(self) -> None:
+        engine = TaskEngine()
+        task = engine.create_task(project_id="p", objective="write", acceptance_criteria=["review"], required_permissions={"repository.write"}, side_effects=["write"])
+        engine.plan(task.id)
+        policy = PolicyEngine().evaluate(task_id=task.id, required_permissions=task.required_permissions, granted_permissions=task.required_permissions, side_effects=task.side_effects)
+        engine.admit(task.id, policy)
+        with self.assertRaisesRegex(TaskError, "No approval verifier"):
+            engine.approve(task.id, self.approval_grant(task))
+
     def test_approval_grant_rejects_invalid_signature_and_expiry(self) -> None:
         task = self.engine.create_task(project_id="p", objective="write", acceptance_criteria=["review"], required_permissions={"repository.write"}, side_effects=["write"])
         self.engine.plan(task.id)
@@ -176,7 +185,10 @@ class TaskEngineTests(unittest.TestCase):
         self.engine.approve(task.id, grant)
         event = self.engine.events(task_id=task.id)[-1]
         self.assertIn("approval_nonce:nonce-1", event.evidence)
-        with self.assertRaisesRegex(TaskError, "Only tasks awaiting approval"):
+        self.engine.transition(task.id, TaskStatus.BLOCKED)
+        self.engine.transition(task.id, TaskStatus.PLANNED)
+        self.engine.admit(task.id, self.evaluate(task))
+        with self.assertRaisesRegex(TaskError, "nonce has already been used"):
             self.engine.approve(task.id, grant)
 
     def test_forged_policy_decision_is_rejected(self) -> None:
@@ -195,6 +207,13 @@ class TaskEngineTests(unittest.TestCase):
         self.engine.plan(second.id)
         with self.assertRaisesRegex(TaskError, "another task"):
             self.engine.admit(second.id, self.evaluate(first))
+
+    def test_task_revision_increments_on_each_transition(self) -> None:
+        task = self.create()
+        planned = self.engine.plan(task.id)
+        self.assertEqual(planned.revision, task.revision + 1)
+        ready = self.engine.admit(task.id, self.evaluate(task))
+        self.assertEqual(ready.revision, planned.revision + 1)
 
     def test_invalid_transition_is_rejected(self) -> None:
         task = self.create()
