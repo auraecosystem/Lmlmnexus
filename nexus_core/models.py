@@ -71,6 +71,9 @@ class PolicyDecision:
     reason: str
     missing_permissions: frozenset[str] = frozenset()
     policy_version: str = "1.0"
+    task_id: str | None = None
+    scope_digest: str | None = None
+    proof: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

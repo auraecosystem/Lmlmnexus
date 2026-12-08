@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from .models import ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
+from .policy import verify_decision
 
 
 class TaskError(ValueError):
@@ -88,6 +89,12 @@ class TaskEngine:
         task = self.get_task(task_id)
         if task.status is not TaskStatus.PLANNED:
             raise TaskError("Only planned tasks can be admitted")
+        if not verify_decision(
+            decision, task_id=task.id,
+            required_permissions=task.required_permissions,
+            side_effects=task.side_effects,
+        ):
+            raise TaskError("Policy decision is invalid, untrusted, stale, or scoped to another task")
         if not decision.allowed:
             target = TaskStatus.AWAITING_APPROVAL if decision.requires_approval else TaskStatus.BLOCKED
             return self.transition(task_id, target, actor="policy_engine", outcome=decision.reason)
@@ -95,25 +102,37 @@ class TaskEngine:
         return self.transition(task_id, TaskStatus.READY, actor="policy_engine", outcome=decision.reason)
 
     def approve(self, task_id: str, *, approved: bool, actor: str = "human_approver") -> Task:
+        """Apply an approval supplied by a trusted integration boundary.
+
+        The caller must authenticate the approver and authorize this decision.
+        This method does not itself authenticate a human or verify credentials.
+        """
         task = self.get_task(task_id)
         if task.status is not TaskStatus.AWAITING_APPROVAL:
             raise TaskError("Only tasks awaiting approval can be approved")
         if not approved:
             return self.transition(task_id, TaskStatus.BLOCKED, actor=actor, outcome="approval denied")
         self._ensure_dependencies_succeeded(task)
-        return self.transition(
+        return self._transition(
             task_id, TaskStatus.READY, actor=actor,
-            outcome="explicit approval granted", approval_granted=True,
+            outcome="explicit approval granted", _approval_authorized=True,
         )
 
     def transition(
         self, task_id: str, target: TaskStatus, *, actor: str = "orchestrator",
-        outcome: str = "transition accepted", approval_granted: bool = False,
+        outcome: str = "transition accepted",
+    ) -> Task:
+        """Perform an ordinary lifecycle transition; approval is never caller-settable."""
+        return self._transition(task_id, target, actor=actor, outcome=outcome)
+
+    def _transition(
+        self, task_id: str, target: TaskStatus, *, actor: str,
+        outcome: str, _approval_authorized: bool = False,
     ) -> Task:
         current = self.get_task(task_id)
         if target not in _ALLOWED_TRANSITIONS[current.status]:
             raise TaskError(f"Invalid task transition: {current.status.value} -> {target.value}")
-        if current.status is TaskStatus.AWAITING_APPROVAL and target is TaskStatus.READY and not approval_granted:
+        if current.status is TaskStatus.AWAITING_APPROVAL and target is TaskStatus.READY and not _approval_authorized:
             raise TaskError("An explicit approval is required before a task can become ready")
         if target is TaskStatus.RUNNING:
             self._ensure_dependencies_succeeded(current)
