@@ -48,6 +48,7 @@ class Task:
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    revision: int = 0
     contract_version: str = CONTRACT_VERSION
 
 
@@ -71,6 +72,24 @@ class PolicyDecision:
     reason: str
     missing_permissions: frozenset[str] = frozenset()
     policy_version: str = "1.0"
+    task_id: str | None = None
+    scope_digest: str | None = None
+    proof: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalGrant:
+    """Signed, task-scoped approval assertion from an external identity service."""
+
+    principal_id: str
+    issuer: str
+    task_id: str
+    scope_digest: str
+    issued_at: datetime
+    expires_at: datetime
+    nonce: str
+    signature: str
+    key_id: str = "default"
 
 
 @dataclass(frozen=True, slots=True)

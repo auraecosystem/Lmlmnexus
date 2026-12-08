@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from nexus_core import ExecutionEvent, SQLiteStore, StoreError, TaskEngine, TaskStatus
+from nexus_core import ExecutionEvent, SQLiteStore, StoreConflictError, StoreError, TaskEngine, TaskError, TaskStatus
 
 
 class SQLiteStoreTests(unittest.TestCase):
@@ -38,6 +38,93 @@ class SQLiteStoreTests(unittest.TestCase):
         self.engine.plan(task.id)
         self.assertEqual(self.store.get_task(task.id).status, TaskStatus.PLANNED)
         self.assertEqual(len(self.store.list_events(task_id=task.id)), 2)
+
+    def test_approval_nonce_is_consumed_atomically_and_persistently(self) -> None:
+        task = self.engine.create_task(project_id="p1", objective="Approval nonce", acceptance_criteria=["Unique"])
+        event = ExecutionEvent(task_id=task.id, event_type="task.approved", actor="reviewer", outcome="approved")
+        approved_task = replace(task, status=TaskStatus.READY, revision=task.revision + 1)
+        self.store.commit(
+            approved_task, event, approval_nonce="globally-unique-nonce",
+            expected_revision=task.revision,
+        )
+        self.store.close()
+        reopened = SQLiteStore(self.db_path)
+        try:
+            with self.assertRaises(StoreError):
+                reopened.commit(
+                    replace(approved_task, revision=approved_task.revision + 1),
+                    event, approval_nonce="globally-unique-nonce",
+                    expected_revision=approved_task.revision,
+                )
+            self.assertEqual(len(reopened.list_events(task_id=task.id)), 2)
+        finally:
+            reopened.close()
+        self.store = SQLiteStore(":memory:")
+        self.engine = TaskEngine(store=self.store)
+
+    def test_stale_revision_cannot_overwrite_newer_task_state(self) -> None:
+        task = self.engine.create_task(
+            project_id="p1", objective="Concurrent transition", acceptance_criteria=["No lost update"]
+        )
+        first = SQLiteStore(self.db_path)
+        second = SQLiteStore(self.db_path)
+        try:
+            first_engine = TaskEngine(store=first)
+            second_engine = TaskEngine(store=second)
+            first_engine.plan(task.id)
+            with self.assertRaisesRegex(TaskError, "changed concurrently"):
+                second_engine.plan(task.id)
+            self.assertEqual(second_engine.get_task(task.id).status, TaskStatus.PLANNED)
+            self.assertEqual(second_engine.get_task(task.id).revision, 1)
+            persisted = first.get_task(task.id)
+            self.assertEqual(persisted.status, TaskStatus.PLANNED)
+            self.assertEqual(persisted.revision, 1)
+            self.assertEqual(len(first.list_events(task_id=task.id)), 2)
+        finally:
+            first.close()
+            second.close()
+            self.store.close()
+            self.store = SQLiteStore(":memory:")
+            self.engine = TaskEngine(store=self.store)
+
+    def test_stale_approval_commit_rolls_back_nonce_consumption(self) -> None:
+        task = self.engine.create_task(
+            project_id="p1", objective="Approval race", acceptance_criteria=["Only one approval"],
+            required_permissions={"repository.write"}, side_effects=["modify_repository"],
+        )
+        first = SQLiteStore(self.db_path)
+        second = SQLiteStore(self.db_path)
+        try:
+            first_engine = TaskEngine(store=first)
+            second_engine = TaskEngine(store=second)
+            first_engine.plan(task.id)
+            first_engine.transition(task.id, TaskStatus.AWAITING_APPROVAL)
+            stale = second_engine.get_task(task.id)
+            event = ExecutionEvent(
+                task_id=task.id, event_type="task.ready", actor="reviewer",
+                outcome="verified approval", evidence=("approval_nonce:cas-rollback-nonce",),
+            )
+            stale_ready = replace(stale, status=TaskStatus.READY, revision=stale.revision + 1)
+            with self.assertRaises(StoreConflictError):
+                second.commit(
+                    stale_ready, event, approval_nonce="cas-rollback-nonce",
+                    expected_revision=stale.revision,
+                )
+
+            current = first.get_task(task.id)
+            current_ready = replace(current, status=TaskStatus.READY, revision=current.revision + 1)
+            second.commit(
+                current_ready, event, approval_nonce="cas-rollback-nonce",
+                expected_revision=current.revision,
+            )
+            self.assertEqual(first.get_task(task.id).status, TaskStatus.READY)
+            self.assertEqual(len(first.list_events(task_id=task.id)), 4)
+        finally:
+            first.close()
+            second.close()
+            self.store.close()
+            self.store = SQLiteStore(":memory:")
+            self.engine = TaskEngine(store=self.store)
 
     def test_new_database_file_is_owner_only(self) -> None:
         self.assertEqual(os.stat(self.db_path).st_mode & 0o777, 0o600)
