@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from .models import ApprovalGrant, ExecutionEvent, PolicyDecision, Task, TaskStatus, utc_now
 from .policy import task_scope_digest, verify_decision
+from .store import StoreConflictError
 
 
 class TaskError(ValueError):
@@ -21,7 +22,10 @@ class ApprovalVerifier(Protocol):
 
 
 class TaskStore(Protocol):
-    def commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None: ...
+    def commit(
+        self, task: Task, event: ExecutionEvent, *,
+        approval_nonce: str | None = None, expected_revision: int | None = None,
+    ) -> None: ...
     def get_task(self, task_id: str) -> Task | None: ...
     def list_tasks(self, *, project_id: str | None = None) -> tuple[Task, ...]: ...
     def list_events(self, *, task_id: str | None = None) -> tuple[ExecutionEvent, ...]: ...
@@ -48,6 +52,7 @@ class TaskEngine:
         self._store = store
         self._approval_verifier = approval_verifier
         self._approval_lock = RLock()
+        self._transition_lock = RLock()
         self._tasks: dict[str, Task] = {}
         self._events: list[ExecutionEvent] = []
         if store is not None:
@@ -173,6 +178,18 @@ class TaskEngine:
         outcome: str, _approval_authorized: bool = False, evidence: tuple[str, ...] = (),
         approval_nonce: str | None = None,
     ) -> Task:
+        with self._transition_lock:
+            return self._apply_transition(
+                task_id, target, actor=actor, outcome=outcome,
+                _approval_authorized=_approval_authorized, evidence=evidence,
+                approval_nonce=approval_nonce,
+            )
+
+    def _apply_transition(
+        self, task_id: str, target: TaskStatus, *, actor: str,
+        outcome: str, _approval_authorized: bool, evidence: tuple[str, ...],
+        approval_nonce: str | None,
+    ) -> Task:
         current = self.get_task(task_id)
         if target not in _ALLOWED_TRANSITIONS[current.status]:
             raise TaskError(f"Invalid task transition: {current.status.value} -> {target.value}")
@@ -180,9 +197,14 @@ class TaskEngine:
             raise TaskError("An explicit approval is required before a task can become ready")
         if target is TaskStatus.RUNNING:
             self._ensure_dependencies_succeeded(current)
-        updated = replace(current, status=target, updated_at=utc_now())
+        updated = replace(
+            current, status=target, updated_at=utc_now(), revision=current.revision + 1
+        )
         event = ExecutionEvent(task_id=task_id, event_type=f"task.{target.value}", actor=actor, outcome=outcome, evidence=evidence)
-        self._commit(updated, event, approval_nonce=approval_nonce)
+        self._commit(
+            updated, event, approval_nonce=approval_nonce,
+            expected_revision=current.revision,
+        )
         return updated
 
     def ready_tasks(self, *, project_id: str | None = None) -> tuple[Task, ...]:
@@ -202,12 +224,23 @@ class TaskEngine:
         if incomplete:
             raise TaskError(f"Dependencies are not complete: {', '.join(incomplete)}")
 
-    def _commit(self, task: Task, event: ExecutionEvent, *, approval_nonce: str | None = None) -> None:
+    def _commit(
+        self, task: Task, event: ExecutionEvent, *,
+        approval_nonce: str | None = None, expected_revision: int | None = None,
+    ) -> None:
         # Persist first: a storage failure must not mutate the in-memory view.
         if self._store is not None:
-            if approval_nonce is None:
+            if expected_revision is None and approval_nonce is None:
                 self._store.commit(task, event)
             else:
-                self._store.commit(task, event, approval_nonce=approval_nonce)
+                try:
+                    self._store.commit(
+                        task, event, approval_nonce=approval_nonce,
+                        expected_revision=expected_revision,
+                    )
+                except StoreConflictError as exc:
+                    raise TaskError(
+                        "Task state changed concurrently; reload the task before retrying"
+                    ) from exc
         self._tasks[task.id] = task
         self._events.append(event)
