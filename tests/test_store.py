@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from nexus_core import ExecutionEvent, SQLiteStore, StoreError, TaskEngine, TaskError, TaskStatus
+from nexus_core import ExecutionEvent, SQLiteStore, StoreConflictError, StoreError, TaskEngine, TaskError, TaskStatus
 
 
 class SQLiteStoreTests(unittest.TestCase):
@@ -80,6 +80,45 @@ class SQLiteStoreTests(unittest.TestCase):
             self.assertEqual(persisted.status, TaskStatus.PLANNED)
             self.assertEqual(persisted.revision, 1)
             self.assertEqual(len(first.list_events(task_id=task.id)), 2)
+        finally:
+            first.close()
+            second.close()
+            self.store.close()
+            self.store = SQLiteStore(":memory:")
+            self.engine = TaskEngine(store=self.store)
+
+    def test_stale_approval_commit_rolls_back_nonce_consumption(self) -> None:
+        task = self.engine.create_task(
+            project_id="p1", objective="Approval race", acceptance_criteria=["Only one approval"],
+            required_permissions={"repository.write"}, side_effects=["modify_repository"],
+        )
+        first = SQLiteStore(self.db_path)
+        second = SQLiteStore(self.db_path)
+        try:
+            first_engine = TaskEngine(store=first)
+            second_engine = TaskEngine(store=second)
+            first_engine.plan(task.id)
+            first_engine.transition(task.id, TaskStatus.AWAITING_APPROVAL)
+            stale = second_engine.get_task(task.id)
+            event = ExecutionEvent(
+                task_id=task.id, event_type="task.ready", actor="reviewer",
+                outcome="verified approval", evidence=("approval_nonce:cas-rollback-nonce",),
+            )
+            stale_ready = replace(stale, status=TaskStatus.READY, revision=stale.revision + 1)
+            with self.assertRaises(StoreConflictError):
+                second.commit(
+                    stale_ready, event, approval_nonce="cas-rollback-nonce",
+                    expected_revision=stale.revision,
+                )
+
+            current = first.get_task(task.id)
+            current_ready = replace(current, status=TaskStatus.READY, revision=current.revision + 1)
+            second.commit(
+                current_ready, event, approval_nonce="cas-rollback-nonce",
+                expected_revision=current.revision,
+            )
+            self.assertEqual(first.get_task(task.id).status, TaskStatus.READY)
+            self.assertEqual(len(first.list_events(task_id=task.id)), 4)
         finally:
             first.close()
             second.close()
