@@ -101,6 +101,7 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 - `docs/CONFIGURATION.md` — INI configuration API and trust boundaries.
 - `docs/OPERATING_MODEL.md` — orchestration lifecycle and execution contracts.
 - `docs/SECURITY_MODEL.md` — trust boundaries, permissions and safety controls.
+- `docs/APPROVAL_ISSUER_INTEGRATION.md` — trusted issuer, authentication, signing-key custody, enrollment, rotation, and revocation requirements; design contract only.
 - `docs/RUNTIME_FOUNDATION.md` — implemented runtime scope and limitations.
 - `docs/SQLITE_STORAGE.md` — persistence contract, local security, and operational limits.
 - `docs/MASTER_ROADMAP.md` — staged implementation plan and acceptance criteria.
