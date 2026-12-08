@@ -52,7 +52,7 @@ class TaskEngine:
         self._store = store
         self._approval_verifier = approval_verifier
         self._approval_lock = RLock()
-        self._transition_lock = RLock()
+d        self._transition_lock = RLock()
         self._tasks: dict[str, Task] = {}
         self._events: list[ExecutionEvent] = []
         if store is not None:
