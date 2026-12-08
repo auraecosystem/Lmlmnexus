@@ -78,6 +78,13 @@ class Ed25519ApprovalVerifierTests(unittest.TestCase):
         self.authorize(grant)
         self.assertFalse(self.verifier.verify(replace(grant, task_id="other-task")))
 
+    def test_cryptographically_invalid_signature_is_rejected(self) -> None:
+        grant = self.make_grant()
+        self.authorize(grant)
+        replacement = "A" if grant.signature[0] != "A" else "B"
+        tampered = replace(grant, signature=replacement + grant.signature[1:])
+        self.assertFalse(self.verifier.verify(tampered))
+
     def test_unknown_issuer_and_key_id_are_rejected(self) -> None:
         grant = self.make_grant()
         self.authorize(grant)
