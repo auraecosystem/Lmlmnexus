@@ -1,8 +1,6 @@
 # LMLM Nexus
 
-**LMLM Nexus is a modular orchestration and engineering workbench for the LMLM ecosystem.**
-
-It coordinates research, software engineering, AI/model development, blockchain engineering, automation, multimodal creation, testing, security, and release preparation through explicit workflows and capability boundaries.
+**LMLM Nexus is a modular orchestration and engineering workbench for the LMLM ecosystem.** It coordinates research, software engineering, AI/model development, blockchain engineering, automation, multimodal creation, testing, security, and release preparation through explicit workflows and capability boundaries.
 
 > **Core principle:** LMLM is the core model and execution infrastructure. LMLM Nexus is the orchestration layer that plans work, routes tasks to available capabilities, governs execution, and verifies outcomes.
 
@@ -106,6 +104,7 @@ Specialists are capability profiles, not assumed autonomous services. A speciali
 - `docs/SQLITE_STORAGE.md` — persistence contract, local security, and operational limits.
 - `docs/MASTER_ROADMAP.md` — staged implementation plan and acceptance criteria.
 - `docs/integrations/GEMINI_TOOLCHAIN.md` — optional Gemini documentation MCP, development skill, Antigravity plugin, and CLI setup.
+- `docs/integrations/ZAMBO_MCP.md` — optional Zambo MCP provider integration design and security/implementation contract; documentation only until a runtime adapter is implemented.
 - `docs/Build_roadmap.md` — previously existing roadmap material; retained as historical input pending reconciliation.
 
 ## Operating principles
